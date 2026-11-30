@@ -82,4 +82,4 @@ This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor
 
 ## Status
 
-Phase 1 (hackathon Checkpoint #1): Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL-DRAFT.md` for the Checkpoint #1 proposal and roadmap.
+Phase 1 (hackathon Checkpoint #1): Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
