@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subnet-stress"
+version = "0.1.0"
+description = "Incentive-mechanism stress-tester for Bittensor subnets: adversarial miner/validator strategies run through a faithful pure-Python Yuma consensus simulation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["subnet_stress"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
