@@ -10,6 +10,7 @@ Subnet designers currently have unit-test mocks and post-hoc explorers, but no w
 - A **plugin attack library**: honest baselines plus weight-copycat validators, Sybil-split miners, and low-quality spam — each a small class you can extend.
 - **Bring your own scoring function**: one method to implement, then watch your exact mechanism get attacked.
 - An **emission-leak report**: every strategy's share of the emission pool vs. its share of unique, useful work. Positive leak = the attack pays.
+- A **breakpoint sweep**: each attack is run across a strength grid (identity count, attacker stake share, spam cost ratio) and reduced to a verdict card — *already leaking*, *breaks at X*, or *resistant across the grid*. The verdict is a measured margin under stated seeds and parameters, never a blanket assurance of safety.
 
 Built for the **Bittensor Global Hackathon 2026, Track 2 (Developer Tools & Infrastructure)**.
 
@@ -28,6 +29,22 @@ Requires Python ≥ 3.10.
 python -m subnet_stress
 ```
 
+For the security verdict, run the breakpoint sweep instead:
+
+```bash
+python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40]
+```
+
+Measured on the default population (tolerance: leak ≤ 1% of the pool, base seed 42, 40 epochs):
+
+| Attack | Quality-only scoring | Quality+novelty scoring |
+|---|---|---|
+| Sybil split | **Already leaking** at 2 UIDs (+13.7%) | Breaks at 7 UIDs (resistant to 6) |
+| Copycat validators | Breaks at 5% of stake | Breaks at 5% of stake |
+| Low-quality spam | Breaks at cost ratio 0.5 (4 UIDs) | Breaks at cost ratio 0.1 (20 UIDs) |
+
+Read it as a margin, not a proof: the novelty defense moves the Sybil breakpoint from 2 to 7 identities and the spam breakpoint from 4 to 20 UIDs, and does nothing against copycat validators — a miner-side defense cannot fix a validator-side free-riding problem, and the card says so.
+
 This runs the default population (6 honest miners, one Sybil operator behind 4 UIDs, 2 spammers; 4 honest validators holding 80% of stake, 2 copycat validators holding 20%) for 40 epochs — twice: against a naive quality-only scoring function, and against the reference quality+novelty mechanism. Excerpt:
 
 ```
@@ -45,7 +62,7 @@ Under the naive mechanism the Sybil split captures a third of miner emissions fo
 python -m pytest
 ```
 
-14 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism) and end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation).
+27 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
 
 ## Plug in your own mechanism
 
@@ -75,6 +92,7 @@ class MyScoring(ScoringFunction):
 | `subnet_stress/strategies.py` | Miner/validator strategy interfaces + honest, copycat-validator, Sybil-split, spam. |
 | `subnet_stress/sim.py` | Scenario runner: populations, epochs, ground-truth unique-work accounting, per-strategy summaries. |
 | `subnet_stress/report.py` | Plain-text emission-leak report with attack flagging. |
+| `subnet_stress/sweep.py` | Breakpoint sweep: attack-strength grids, leak curves, verdict cards. |
 
 ## Honest scope
 
@@ -82,4 +100,6 @@ This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor
 
 ## Status
 
-Phase 1 (hackathon Checkpoint #1): Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
+Checkpoint #1: Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
+
+Checkpoint #2 (working prototype): breakpoint sweep with verdict cards added, 27/27 tests passing, CLI packaged (`python -m subnet_stress sweep`). Still ahead for the final: a case study against a real subnet's scoring function.

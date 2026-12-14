@@ -19,6 +19,15 @@ from .strategies import (
     ValidatorStrategy,
 )
 from .sim import Scenario, SimResult, default_scenario, run_scenario
+from .sweep import (
+    SweepPoint,
+    SweepResult,
+    classify,
+    format_sweep_card,
+    format_sweep_report,
+    run_sweep,
+    sweep_axis,
+)
 
 __all__ = [
     "YumaParams",
@@ -41,6 +50,13 @@ __all__ = [
     "SimResult",
     "run_scenario",
     "default_scenario",
+    "SweepPoint",
+    "SweepResult",
+    "classify",
+    "sweep_axis",
+    "run_sweep",
+    "format_sweep_card",
+    "format_sweep_report",
 ]
 
 __version__ = "0.1.0"
