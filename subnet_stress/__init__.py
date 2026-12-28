@@ -8,7 +8,9 @@ validator scoring function and reports where emissions leak.
 from .yuma import YumaParams, YumaResult, consensus_weights, yuma_epoch
 from .scoring import QualityNoveltyScoring, QualityOnlyScoring, ScoringFunction
 from .strategies import (
+    CollusionRingValidator,
     CopycatValidator,
+    DelayedCopycatValidator,
     HonestMiner,
     HonestValidator,
     LowQualitySpamMiner,
@@ -19,6 +21,7 @@ from .strategies import (
     ValidatorStrategy,
 )
 from .sim import Scenario, SimResult, default_scenario, run_scenario
+from .diffing import DiffRow, diff_results, format_diff
 from .sweep import (
     SweepPoint,
     SweepResult,
@@ -45,11 +48,16 @@ __all__ = [
     "SybilSplitMiner",
     "ValidatorStrategy",
     "HonestValidator",
+    "CollusionRingValidator",
     "CopycatValidator",
+    "DelayedCopycatValidator",
     "Scenario",
     "SimResult",
     "run_scenario",
     "default_scenario",
+    "DiffRow",
+    "diff_results",
+    "format_diff",
     "SweepPoint",
     "SweepResult",
     "classify",
