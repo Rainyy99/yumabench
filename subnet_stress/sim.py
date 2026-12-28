@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .strategies import (
+    CollusionRingValidator,
     CopycatValidator,
     HonestMiner,
     HonestValidator,
@@ -225,7 +226,7 @@ def run_scenario(scenario: Scenario) -> SimResult:
             # Only evaluating validators pay to observe (with noise);
             # a copycat's context carries no observation at all.
             observed = None
-            if isinstance(agent.strategy, HonestValidator):
+            if isinstance(agent.strategy, (HonestValidator, CollusionRingValidator)):
                 observed = np.clip(
                     true_quality + rng.normal(0.0, scenario.observation_noise, n_miners),
                     0.0,
