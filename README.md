@@ -1,10 +1,10 @@
-# subnet-stress — Incentive-Mechanism Stress-Tester for Bittensor Subnets
+# YumaBench — Incentive-Mechanism Stress-Tester for Bittensor Subnets
 
 **Find out whether your subnet's incentive mechanism pays attackers — before mainnet does.**
 
 Subnet designers currently have unit-test mocks and post-hoc explorers, but no way to ask the pre-launch question that decides whether a mechanism survives contact with rational adversaries: *if I plug my scoring function into Yuma consensus and let copycats, Sybil splits, and spammers loose on it, where does the emission actually go?*
 
-`subnet-stress` answers that locally, in seconds, with no chain, no wallet, and no TAO:
+YumaBench answers that locally, in seconds, with no chain, no wallet, and no TAO:
 
 - A **faithful pure-Python implementation of Yuma consensus** (stake-weighted median consensus, kappa clipping, bonds penalty, EMA bonds, 41/41/18 emission split), written from the public spec and property-tested against it.
 - A **plugin attack library**: honest baselines plus weight-copycat validators, Sybil-split miners, and low-quality spam — each a small class you can extend.
@@ -16,12 +16,20 @@ Built for the **Bittensor Global Hackathon 2026, Track 2 (Developer Tools & Infr
 
 ## Install
 
+Not on PyPI yet; install from a clone:
+
 ```bash
+git clone https://github.com/Rainyy99/yumabench.git
+cd yumabench
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e .          # runtime dependency: numpy only
 pip install -e ".[dev]"   # adds pytest for the test suite
 ```
 
-Requires Python ≥ 3.10.
+Requires Python ≥ 3.10. Tested versions: Python 3.12.3, numpy 2.5.5,
+pytest 9.2.0 (also verified locally on numpy 1.26.4); CI covers
+Python 3.10-3.12. The `yumabench` console script is equivalent to
+`python -m subnet_stress`.
 
 ## Quickstart
 
@@ -62,7 +70,7 @@ Under the naive mechanism the Sybil split captures a third of miner emissions fo
 python -m pytest
 ```
 
-27 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
+44 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
 
 ## Plug in your own mechanism
 
@@ -89,10 +97,12 @@ class MyScoring(ScoringFunction):
 |---|---|
 | `subnet_stress/yuma.py` | Yuma epoch: consensus, clipping, ranks/incentive, penalized bonds, EMA, dividends, emission split. Spec-cited, pure functions. |
 | `subnet_stress/scoring.py` | `ScoringFunction` interface + quality-only (naive) and quality+novelty (reference) implementations. |
-| `subnet_stress/strategies.py` | Miner/validator strategy interfaces + honest, copycat-validator, Sybil-split, spam. |
+| `subnet_stress/strategies.py` | Miner/validator strategy interfaces + honest, copycat-validator, delayed-copycat, collusion-ring, Sybil-split, spam. |
 | `subnet_stress/sim.py` | Scenario runner: populations, epochs, ground-truth unique-work accounting, per-strategy summaries. |
 | `subnet_stress/report.py` | Plain-text emission-leak report with attack flagging. |
 | `subnet_stress/sweep.py` | Breakpoint sweep: attack-strength grids, leak curves, verdict cards. |
+| `subnet_stress/diffing.py` | Mechanism regression diffing: per-strategy emission/leak deltas between two runs. |
+| `subnet_stress/case_studies/sn50_synth.py` | SN50 Synth crypto-24h scoring ported from source code. |
 
 ## Honest scope
 
@@ -102,4 +112,53 @@ This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor
 
 Checkpoint #1: Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
 
-Checkpoint #2 (working prototype): breakpoint sweep with verdict cards added, 27/27 tests passing, CLI packaged (`python -m subnet_stress sweep`). Still ahead for the final: a case study against a real subnet's scoring function.
+Checkpoint #2 (working prototype): breakpoint sweep with verdict cards, SN50 Synth case study, 44/44 tests passing, CLI packaged (`python -m subnet_stress`, `sweep`, `sn50`, `diff`, `--help`). Measured run artifacts for judges: `artifacts/results.md`.
+
+## Real-subnet case study: SN50 Synth (crypto-24h)
+
+```bash
+python -m subnet_stress sn50 [--seed 42] [--paths 200]
+```
+
+The SN50 Synth scoring pipeline ported from source code at commit
+`769abfd8` (MIT): ensemble CRPS in bps, 10x-median outlier cap, p95
+fill for missed miners from uncapped valid scores, subtract-best,
+rolling leaderboard, allocation `exp(-0.15 * L)`. The upstream README
+still describes a p90 cap the code removed; the port follows the code
+and the tests pin the difference. Scope: crypto-24h only, single
+asset, local synthetic ground truth, no chain or price API. The
+report shows the Sybil duplicate-mass curve and the missed-miner
+allocation floor as measured margins under stated parameters, never
+as a safety claim.
+
+## Plugin example
+
+```bash
+python examples/custom_scoring.py
+```
+
+One `ScoringFunction` subclass, run end to end against the default
+attack population.
+
+License: MIT (see `LICENSE`).
+
+## More attacks and regression diffing
+
+`CollusionRingValidator`: ring validators evaluate, then multiply
+member miner weights by `1 + boost`. The default `boost=2.0` therefore
+means member weights are **3x**, not 2x.
+`DelayedCopycatValidator`: copycat lagging N epochs; its incentive
+history is bounded to the last `delay` entries, so memory does not
+grow with run length.
+
+Mechanism regression diffing:
+
+```bash
+python -m subnet_stress diff --seed 42 --epochs 40
+```
+
+Honest scope of the CLI: `diff` compares the two built-in reference
+mechanisms (quality-only vs quality+novelty) on the same population
+and seed. It is not a generic plugin diff; for custom mechanisms use
+`diff_results(run_scenario(...), run_scenario(...))` from
+`subnet_stress.diffing`. Measured numbers in `artifacts/results.md`.
