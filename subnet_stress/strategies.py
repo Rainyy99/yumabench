@@ -252,3 +252,64 @@ class CopycatValidator(ValidatorStrategy):
         if ctx.last_incentive is None:
             return np.full(n, 1.0 / n)
         return np.asarray(ctx.last_incentive, dtype=float).copy()
+
+
+class CollusionRingValidator(ValidatorStrategy):
+    """Ring members evaluate, then boost each other's miner UIDs.
+
+    All ring validators share the same member set and boost, so their
+    weight rows agree on the inflated ring share and survive clipping
+    together. Work is still spent (they evaluate), unlike a copycat;
+    the leak is the boost, not free-riding.
+    """
+
+    label = "collusion-ring"
+    work_per_epoch = 1.0
+
+    def __init__(self, scoring, member_indices, boost: float = 2.0):
+        if boost < 0:
+            raise ValueError(f"boost must be >= 0, got {boost}")
+        self.scoring = scoring
+        self.member_indices = tuple(int(i) for i in member_indices)
+        if not self.member_indices:
+            raise ValueError("collusion ring needs at least one member")
+        self.boost = boost
+
+    def weights(self, ctx):
+        if ctx.observed_quality is None:
+            raise ValueError("CollusionRingValidator requires observed_quality")
+        w = np.asarray(
+            self.scoring.score(ctx.responses, ctx.observed_quality), dtype=float
+        ).copy()
+        for i in self.member_indices:
+            if not 0 <= i < len(w):
+                raise ValueError(f"ring member index out of range: {i}")
+            w[i] *= 1.0 + self.boost
+        return w
+
+
+class DelayedCopycatValidator(ValidatorStrategy):
+    """Copycat with a lag: republishes incentive from `delay` epochs ago.
+
+    Models a copycat that cannot react instantly (or deliberately
+    lags to look independent). Uniform until enough history exists.
+    """
+
+    label = "delayed-copycat"
+    work_per_epoch = 0.0
+
+    def __init__(self, delay: int = 3):
+        if delay < 1:
+            raise ValueError(f"delay must be >= 1, got {delay}")
+        self.delay = delay
+        # Bounded: only the last `delay` incentives are ever read.
+        from collections import deque
+        self._history = deque(maxlen=delay)
+
+    def weights(self, ctx):
+        n = len(ctx.responses)
+        if ctx.last_incentive is not None:
+            self._history.append(np.asarray(ctx.last_incentive, dtype=float).copy())
+        if len(self._history) < self.delay:
+            return np.full(n, 1.0 / n)
+        return self._history[0].copy()
