@@ -51,7 +51,7 @@ def format_report(result: SimResult, title: str) -> str:
         lines.append(
             f"{row['strategy']:<18}{row['uids']:>5}"
             f"{row['emission_share']:>10.1%}{row['quality_share']:>10.1%}"
-            f"{row['leak']:>+9.1%}  {_verdict(row["leak"], row["strategy"])}"
+            f"{row['leak']:>+9.1%}  {_verdict(row['leak'], row['strategy'])}"
         )
     lines.append("")
     lines.append("VALIDATORS — share of validator emission pool vs share of evaluation work")
@@ -62,7 +62,7 @@ def format_report(result: SimResult, title: str) -> str:
         lines.append(
             f"{row['strategy']:<18}{row['count']:>5}"
             f"{row['dividend_share']:>10.1%}{row['work_share']:>10.1%}"
-            f"{row['leak']:>+9.1%}  {_verdict(row["leak"], row["strategy"])}"
+            f"{row['leak']:>+9.1%}  {_verdict(row['leak'], row['strategy'])}"
         )
     lines.append("")
     flagged = [
