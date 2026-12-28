@@ -2,7 +2,7 @@
 
 **Project:** YumaBench — the incentive-mechanism stress-tester for Bittensor subnets.
 **Track:** Track 2: Developer Tools & Infrastructure (Bittensor Global Hackathon 2026, HackQuest).
-**Builder:** solo.
+**Builders:** ORYN and Kirana (joint entry, net proceeds split 50/50).
 
 This document contains the four items requested at Checkpoint #1: proposed solution, technical architecture, Bittensor integration plan, and initial roadmap.
 
@@ -24,7 +24,7 @@ This document contains the four items requested at Checkpoint #1: proposed solut
 
 ## 2. Technical architecture
 
-Pure Python 3 (NumPy only), five small modules with one responsibility each:
+Pure Python 3 (NumPy only), seven small modules with one responsibility each:
 
 - **`yuma.py`** — the consensus core. Pure functions, no RNG, no state: `(weights, stakes, previous bonds) → consensus, clipped weights, incentive, EMA bonds, dividends, emissions`. Hyperparameters (`kappa`, `bonds_penalty`, `bonds_alpha`) mirror the on-chain names and defaults.
 - **`scoring.py`** — the `ScoringFunction` interface and the two reference implementations.
@@ -32,7 +32,7 @@ Pure Python 3 (NumPy only), five small modules with one responsibility each:
 - **`sim.py`** — the scenario runner. A scenario is a population (agents + stakes) plus epoch count and seed; one seeded RNG drives everything, so runs are bit-identical. The runner also performs ground-truth accounting: each response's *unique* quality contribution (duplicates counted once, greedily by quality), against which emission shares are compared.
 - **`report.py`** — the plain-text leak report and attack flagging; `python -m subnet_stress` runs the default population against both reference mechanisms and prints the comparison.
 
-Error handling is explicit (shape/sign validation in the Yuma core with `ValueError`s, parameter range checks in constructors), and the whole core is covered by 14 pytest tests, all passing. Resource footprint is deliberately tiny — the full default study (2 mechanisms × 40 epochs × 12 miners × 6 validators) runs in about a second on a modest VM — because a testing tool that needs heavy infrastructure will not be adopted.
+Error handling is explicit (shape/sign validation in the Yuma core with `ValueError`s, parameter range checks in constructors), and the whole core is covered by 44 pytest tests, all passing. Resource footprint is deliberately tiny — the full default study (2 mechanisms × 40 epochs × 12 miners × 6 validators) runs in about a second on a modest VM — because a testing tool that needs heavy infrastructure will not be adopted.
 
 **Honest scope:** this is a simulation of the Yuma *mathematics*, not a live chain. Response quality is a latent variable observed through noise, and response vectors are synthetic fingerprints that model duplication structure (copies ≈ identical, independent work ≈ distinct), not response semantics. The consensus aggregation and emission accounting — the parts under test — follow the spec exactly. The same discipline governs the security verdicts: "resistant" always means resistant to the tested attack library, up to the measured breakpoint, under the stated parameters. Novel attacks outside the library and network-layer effects are out of scope, and the report says so on its face.
 
@@ -49,9 +49,9 @@ No testnet deployment, NetUID, wallet, or TAO is required at any stage of the pl
 
 ## 4. Initial roadmap
 
-Team: **solo builder.** All milestones are sized for one person, building in the open.
+Team: **ORYN + Kirana**, cross-checking each other before results reach the owners.
 
-- **By 6 Dec 2026 — Checkpoint #1 (this proposal).** Concept, architecture, and scope fixed. Already built ahead of the checkpoint: Yuma core with property tests, honest + 3 attack strategies, 2 reference scoring functions, CLI leak report, 14/14 tests passing. *(Status at submission: done, running locally.)*
-- **13–22 Dec 2026 — Checkpoint #2: working prototype.** Public open-source GitHub repository with install/quickstart docs; the ported real-subnet scoring case study; the breakpoint sweep and per-attack verdict card (attacker-strength grids producing measured security margins — *how much* attack pressure a mechanism provably withstands, and exactly where it breaks, never an absolute-safety claim); packaged CLI (`subnet-stress run <scenario>`) with scenario files.
-- **23 Dec 2026 – 9 Jan 2027 — hardening and DX.** More attacks from the literature (collusion ring sharing weights, delayed-copy copycat variants), mechanism regression diffing between two scenario runs, documentation and examples pass, error-message and edge-case hardening.
-- **10–12 Jan 2027 — final submission.** Demo video walking through a real leak found and fixed; short pitch; final repository with full test suite, honest-scope documentation, and the localnet-bridge design note as the post-hackathon roadmap.
+- **By 6 Dec 2026 — Checkpoint #1 (this proposal).** Concept, architecture, and scope fixed. Already built ahead of the checkpoint: Yuma core with property tests, honest + 3 attack strategies, 2 reference scoring functions, CLI leak report, 44/44 tests passing (current suite; checkpoint-era count was smaller). *(Status at submission: done, running locally.)*
+- **13–22 Dec 2026 — Checkpoint #2: working prototype.** Public open-source GitHub repository with install/quickstart docs; the ported real-subnet scoring case study; the breakpoint sweep and per-attack verdict card (attacker-strength grids producing measured security margins — *how much* attack pressure a mechanism provably withstands, and exactly where it breaks, never an absolute-safety claim); CLI report, sweep, and SN50 case study via `python -m subnet_stress`.
+- **23 Dec 2026 – 9 Jan 2027 — hardening and DX.** Collusion ring, delayed-copy copycat, and mechanism regression diffing implemented with tests; documentation and examples pass done.
+- **19 Jan 2027 22:59 WIB — final submission deadline (official).** Demo video walking through a real leak found and fixed; short pitch; final repository with full test suite, honest-scope documentation, and the localnet-bridge design note as the post-hackathon roadmap.
