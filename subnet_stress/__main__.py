@@ -20,13 +20,28 @@ import sys
 from .report import format_report
 from .scoring import QualityNoveltyScoring, QualityOnlyScoring
 from .sim import default_scenario, run_scenario
+from .case_studies.sn50_synth import run_case_study
+from .diffing import diff_results, format_diff
 from .sweep import DEFAULT_TOLERANCE, format_sweep_card, run_sweep
+
+HELP = """YumaBench - incentive-mechanism stress-tester for Bittensor subnets
+
+Usage:
+  python -m subnet_stress [--seed 42] [--epochs 40]
+                                          leak report, both reference mechanisms
+  python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40]
+  python -m subnet_stress diff [--seed 42] [--epochs 40]
+                                          mechanism regression diff
+  python -m subnet_stress sn50 [--seed 42] [--paths 200]
+                                          SN50 Synth crypto-24h case study
+  python -m subnet_stress --help          this help
+"""
 
 _SCORINGS = (QualityOnlyScoring, QualityNoveltyScoring)
 
 
-def _reports() -> None:
-    naive = run_scenario(default_scenario(scoring=QualityOnlyScoring()))
+def _reports(seed: int = 42, epochs: int = 40) -> None:
+    naive = run_scenario(default_scenario(scoring=QualityOnlyScoring(), seed=seed, epochs=epochs))
     print(
         format_report(
             naive,
@@ -34,7 +49,7 @@ def _reports() -> None:
         )
     )
     print()
-    defended = run_scenario(default_scenario(scoring=QualityNoveltyScoring()))
+    defended = run_scenario(default_scenario(scoring=QualityNoveltyScoring(), seed=seed, epochs=epochs))
     print(
         format_report(
             defended,
@@ -84,14 +99,84 @@ def _sweep(argv: list[str]) -> None:
         print()
 
 
+def _sn50(argv: list[str]) -> None:
+    seed, paths = 42, 200
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("--seed", "--paths") and i + 1 < len(argv):
+            try:
+                value = int(argv[i + 1])
+            except ValueError:
+                raise SystemExit(f"invalid value for {argv[i]}: {argv[i+1]!r}") from None
+            if argv[i] == "--seed":
+                seed = value
+            else:
+                paths = value
+            i += 2
+        elif argv[i] in ("--help", "-h"):
+            print(HELP); return
+        else:
+            raise SystemExit(f"unknown sn50 argument: {argv[i]!r}")
+    if seed < 0 or paths < 1:
+        raise SystemExit("invalid --seed/--paths (seed >= 0, paths >= 1)")
+    print(run_case_study(seed=seed, n_paths=paths).format())
+
+
 def main() -> None:
     argv = sys.argv[1:]
-    if argv and argv[0] == "sweep":
-        _sweep(argv[1:])
-    elif argv:
-        raise SystemExit(f"unknown command: {argv[0]!r} (expected 'sweep' or no arguments)")
-    else:
+    if not argv:
         _reports()
+    elif argv[0] in ("--seed", "--epochs"):
+        seed, epochs, i = 42, 40, 0
+        while i < len(argv):
+            if argv[i] in ("--seed", "--epochs") and i + 1 < len(argv):
+                try:
+                    value = int(argv[i + 1])
+                except ValueError:
+                    raise SystemExit(f"invalid value for {argv[i]}: {argv[i+1]!r}") from None
+                if argv[i] == "--seed":
+                    seed = value
+                else:
+                    epochs = value
+                i += 2
+            else:
+                raise SystemExit(f"unknown report argument: {argv[i]!r}")
+        if seed < 0 or epochs < 1:
+            raise SystemExit("invalid --seed/--epochs (seed >= 0, epochs >= 1)")
+        _reports(seed=seed, epochs=epochs)
+    elif argv[0] in ("--help", "-h", "help"):
+        print(HELP)
+    elif argv[0] == "sweep":
+        if any(a in ("--help", "-h") for a in argv[1:]):
+            print(HELP)
+        else:
+            _sweep(argv[1:])
+    elif argv[0] == "diff":
+        seed, epochs, i = 42, 40, 1
+        while i < len(argv):
+            if argv[i] in ("--seed", "--epochs") and i + 1 < len(argv):
+                value = int(argv[i + 1])
+                if argv[i] == "--seed":
+                    seed = value
+                else:
+                    epochs = value
+                i += 2
+            elif argv[i] in ("--help", "-h"):
+                print(HELP); return
+            else:
+                raise SystemExit(f"unknown diff argument: {argv[i]!r}")
+        before = run_scenario(default_scenario(
+            scoring=QualityOnlyScoring(), seed=seed, epochs=epochs))
+        after = run_scenario(default_scenario(
+            scoring=QualityNoveltyScoring(), seed=seed, epochs=epochs))
+        print(format_diff(diff_results(before, after),
+                          f"REGRESSION DIFF quality-only -> quality+novelty "
+                          f"(seed={seed} epochs={epochs})"))
+    elif argv[0] == "sn50":
+        _sn50(argv[1:])
+    else:
+        raise SystemExit(
+            f"unknown command: {argv[0]!r} (expected 'sweep', 'sn50', '--help', or no arguments)")
 
 
 if __name__ == "__main__":
