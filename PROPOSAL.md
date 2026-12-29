@@ -2,7 +2,6 @@
 
 **Project:** YumaBench — the incentive-mechanism stress-tester for Bittensor subnets.
 **Track:** Track 2: Developer Tools & Infrastructure (Bittensor Global Hackathon 2026, HackQuest).
-**Builders:** ORYN and Kirana (joint entry, net proceeds split 50/50).
 
 This document contains the four items requested at Checkpoint #1: proposed solution, technical architecture, Bittensor integration plan, and initial roadmap.
 
