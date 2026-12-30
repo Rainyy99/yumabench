@@ -48,7 +48,7 @@ No testnet deployment, NetUID, wallet, or TAO is required at any stage of the pl
 
 ## 4. Initial roadmap
 
-- **By 6 Dec 2026 — Checkpoint #1 (this proposal).** Concept, architecture, and scope fixed. Already built ahead of the checkpoint: Yuma core with property tests, honest + 3 attack strategies, 2 reference scoring functions, CLI leak report, 44/44 tests passing (current suite; checkpoint-era count was smaller). *(Status at submission: done, running locally.)*
+- **By 6 Dec 2026 — Checkpoint #1 (this proposal).** Concept, architecture, and scope fixed. Already built ahead of the checkpoint: Yuma core with property tests, honest + 3 attack strategies, 2 reference scoring functions, CLI leak report, 48/48 tests passing (current suite; checkpoint-era count was smaller). *(Status at submission: done, running locally.)*
 - **13–22 Dec 2026 — Checkpoint #2: working prototype.** Public open-source GitHub repository with install/quickstart docs; the ported real-subnet scoring case study; the breakpoint sweep and per-attack verdict card (attacker-strength grids producing measured security margins — *how much* attack pressure a mechanism provably withstands, and exactly where it breaks, never an absolute-safety claim); CLI report, sweep, and SN50 case study via `python -m subnet_stress`.
 - **23 Dec 2026 – 9 Jan 2027 — hardening and DX.** Collusion ring, delayed-copy copycat, and mechanism regression diffing implemented with tests; documentation and examples pass done.
 - **19 Jan 2027 22:59 WIB — final submission deadline (official).** Demo video walking through a real leak found and fixed; short pitch; final repository with full test suite, honest-scope documentation, and the localnet-bridge design note as the post-hackathon roadmap.

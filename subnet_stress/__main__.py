@@ -10,7 +10,7 @@ With ``sweep``, runs the breakpoint sweep instead (see ``sweep.py``):
 for each attack, attacker strength is swept across a deterministic grid
 and a verdict card is printed per attack and mechanism.
 
-    python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40]
+    python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40] [--seeds 3]
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ HELP = """YumaBench - incentive-mechanism stress-tester for Bittensor subnets
 Usage:
   python -m subnet_stress [--seed 42] [--epochs 40]
                                           leak report, both reference mechanisms
-  python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40]
+  python -m subnet_stress sweep [--tolerance 0.01] [--seed 42] [--epochs 40] [--seeds 3]
   python -m subnet_stress diff [--seed 42] [--epochs 40]
                                           mechanism regression diff
   python -m subnet_stress sn50 [--seed 42] [--paths 200]
@@ -62,16 +62,19 @@ def _sweep(argv: list[str]) -> None:
     tolerance = DEFAULT_TOLERANCE
     seed = 42
     epochs = 40
+    seeds = 3
     i = 0
     while i < len(argv):
         arg = argv[i]
-        if arg in ("--tolerance", "--seed", "--epochs") and i + 1 < len(argv):
+        if arg in ("--tolerance", "--seed", "--epochs", "--seeds") and i + 1 < len(argv):
             value = argv[i + 1]
             try:
                 if arg == "--tolerance":
                     tolerance = float(value)
                 elif arg == "--seed":
                     seed = int(value)
+                elif arg == "--seeds":
+                    seeds = int(value)
                 else:
                     epochs = int(value)
             except ValueError:
@@ -89,11 +92,14 @@ def _sweep(argv: list[str]) -> None:
         raise SystemExit(f"invalid --seed: {seed} (must be >= 0)")
     if tolerance < 0:
         raise SystemExit(f"invalid --tolerance: {tolerance} (must be >= 0)")
+    if seeds < 1:
+        raise SystemExit(f"invalid --seeds: {seeds} (must be >= 1)")
     for scoring_cls in _SCORINGS:
         scoring = scoring_cls()
         print(f"### Breakpoint sweep — {scoring.name} scoring")
         for result in run_sweep(
-            scoring, base_seed=seed, epochs=epochs, tolerance=tolerance
+            scoring, base_seed=seed, epochs=epochs, tolerance=tolerance,
+            seeds_per_point=seeds,
         ):
             print(format_sweep_card(result))
         print()

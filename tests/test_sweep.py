@@ -26,7 +26,7 @@ from subnet_stress.sweep import (
     sweep_axis,
 )
 
-SYBIL, COPYCAT, SPAM = AXES
+SYBIL, COPYCAT, SPAM, DELAYED, COLLUSION = AXES
 
 
 def _point(result, value):
@@ -40,8 +40,11 @@ def test_sweep_is_deterministic():
         (p.value, p.seed, p.leak) for p in b.points
     ]
     assert a.verdict == b.verdict
-    # Point seeds are derived from the base seed: base + grid index.
-    assert [p.seed for p in a.points] == [42, 43, 44]
+    # Multi-seed: 3 seeds per point, derived from the base seed.
+    assert [p.seeds for p in a.points] == [(42, 43, 44), (45, 46, 47), (48, 49, 50)]
+    for p in a.points:
+        assert p.leak == pytest.approx(sum(p.leaks) / 3)
+        assert p.leak_spread == (min(p.leaks), max(p.leaks))
 
 
 def test_naive_sybil_leaks_from_the_first_split():
@@ -172,6 +175,7 @@ def _run_cli(*args):
         ("sweep", "--epochs", "0"),
         ("sweep", "--seed", "-1"),
         ("sweep", "--tolerance", "-0.5"),
+        ("sweep", "--seeds", "0"),
     ],
 )
 def test_cli_rejects_invalid_sweep_args_cleanly(args):
@@ -182,3 +186,25 @@ def test_cli_rejects_invalid_sweep_args_cleanly(args):
     assert "Traceback" not in proc.stderr
     assert "invalid" in proc.stderr
     assert "Breakpoint sweep" not in proc.stdout
+
+
+def test_delayed_copycat_and_collusion_axes_produce_cards():
+    for axis in (DELAYED, COLLUSION):
+        result = sweep_axis(axis, QualityNoveltyScoring(), epochs=20,
+                            grid=axis.grid[:3], seeds_per_point=2)
+        card = format_sweep_card(result)
+        assert axis.attack in card and "VERDICT:" in card
+        assert "spread" in card
+    # Collusion boost 0 is the no-attack baseline for the ring label.
+    base = sweep_axis(COLLUSION, QualityNoveltyScoring(), epochs=20,
+                      grid=(0.0, 8.0), seeds_per_point=2)
+    assert base.points[-1].leak > base.points[0].leak
+
+
+def test_nonmonotonic_curve_is_noted_on_card():
+    from subnet_stress.sweep import SweepResult
+    pts = _pts(0.0, 0.05, 0.0)
+    result = SweepResult(attack="Sybil split", axis="identity count",
+                         unit="UIDs", scoring_name="x", tolerance=0.01,
+                         base_seed=42, epochs=40, points=pts)
+    assert "non-monotonic" in format_sweep_card(result)

@@ -70,7 +70,7 @@ Under the naive mechanism the Sybil split captures a third of miner emissions fo
 python -m pytest
 ```
 
-44 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
+48 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
 
 ## Plug in your own mechanism
 
@@ -104,6 +104,22 @@ class MyScoring(ScoringFunction):
 | `subnet_stress/diffing.py` | Mechanism regression diffing: per-strategy emission/leak deltas between two runs. |
 | `subnet_stress/case_studies/sn50_synth.py` | SN50 Synth crypto-24h scoring ported from source code. |
 
+## Known limitations
+
+- **Novelty griefing:** the novelty discount is symmetric — original
+  author and near-copier are discounted alike, so a Sybil can
+  near-copy the best honest miner to drag that miner down. Fixing
+  attribution needs provenance (commit-reveal, timestamps, identity)
+  the scorer does not have; trusting response order would be
+  front-runnable, so this is documented, not papered over.
+- **Similarity geometry is modeled, not measured:** honest cosine
+  similarity in the synthetic population sits well below the graded
+  band (0.7–0.8); real embeddings may resemble each other more, so
+  the threshold needs recalibration per subnet.
+- **Leak is not P&L:** leak ignores attacker costs beyond the spam
+  axis's fixed budget, so a leaking attack can still lose money and
+  a profitable one can look neutral.
+
 ## Honest scope
 
 This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor node, no wallets, no real TAO. Response quality is a latent variable with noisy validator observations, and response vectors are synthetic fingerprints standing in for real response embeddings — the duplication *structure* (copies ≈ identical, independent work ≈ distinct) is modeled, not the semantics. What is *not* simulated-away is the part under test: the consensus aggregation and the emission accounting follow the published spec step for step, and the property tests pin that down. Strategy and scoring classes are deliberately shaped so they can later drive real template neurons on a localnet without redesign (documented stretch goal, not part of the current prototype).
@@ -112,7 +128,7 @@ This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor
 
 Checkpoint #1: Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
 
-Checkpoint #2 (working prototype): breakpoint sweep with verdict cards, SN50 Synth case study, 44/44 tests passing, CLI packaged (`python -m subnet_stress`, `sweep`, `sn50`, `diff`, `--help`). Measured run artifacts for judges: `artifacts/results.md`.
+Checkpoint #2 (working prototype): breakpoint sweep with verdict cards, SN50 Synth case study, 48/48 tests passing, CLI packaged (`python -m subnet_stress`, `sweep`, `sn50`, `diff`, `--help`). Measured run artifacts for judges: `artifacts/results.md`.
 
 ## Real-subnet case study: SN50 Synth (crypto-24h)
 

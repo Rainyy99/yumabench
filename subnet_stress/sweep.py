@@ -24,10 +24,12 @@ tested attack, over the tested grid, under the printed seed and
 parameters — it is a measured margin, never a blanket assurance, and the
 cards say so on their face.
 
-Grids are ordered weakest -> strongest attack. Each grid point runs with
-its own seed, derived deterministically from the base seed
-(``seed = base_seed + grid_index``), so a sweep re-run with the same
-arguments is bit-identical and any single point can be reproduced alone.
+Grids are ordered weakest -> strongest attack. Each grid point runs
+over several seeds (``seeds_per_point``, default 3) derived
+deterministically from the base seed, and reports the mean leak with
+its min-max spread, so a breakpoint is not one seed's noise. A sweep
+re-run with the same arguments is bit-identical and any single run
+can be reproduced alone from its printed seed.
 
 The spam axis needs one modeling note. ``LowQualitySpamMiner`` charges a
 fixed cost per response and the leak metric does not read cost, so a
@@ -48,7 +50,9 @@ from .report import FLAG_THRESHOLD
 from .scoring import ScoringFunction
 from .sim import MinerAgent, Scenario, ValidatorAgent, run_scenario
 from .strategies import (
+    CollusionRingValidator,
     CopycatValidator,
+    DelayedCopycatValidator,
     HonestMiner,
     HonestValidator,
     LowQualitySpamMiner,
@@ -85,15 +89,22 @@ def _sybil_miners(n_splits: int) -> list[MinerAgent]:
     return [MinerAgent(SybilSplitMiner(operator)) for _ in range(n_splits)]
 
 
-def _validators(scoring: ScoringFunction, copycat_share: float) -> list[ValidatorAgent]:
+def _validators(scoring, attacker_share, make_attacker=None):
+    """Honest validators plus an attacker bloc holding attacker_share.
+
+    make_attacker() builds one fresh attacker strategy per validator
+    (strategies hold per-run state). Default: plain copycats.
+    """
+    if make_attacker is None:
+        make_attacker = CopycatValidator
     honest_total = sum(_HONEST_STAKES)
-    copycat_total = sum(_COPYCAT_STAKES)
+    attacker_total = sum(_COPYCAT_STAKES)
     validators = [
-        ValidatorAgent(HonestValidator(scoring), stake=s / honest_total * (1.0 - copycat_share))
+        ValidatorAgent(HonestValidator(scoring), stake=s / honest_total * (1.0 - attacker_share))
         for s in _HONEST_STAKES
     ]
     validators += [
-        ValidatorAgent(CopycatValidator(), stake=s / copycat_total * copycat_share)
+        ValidatorAgent(make_attacker(), stake=s / attacker_total * attacker_share)
         for s in _COPYCAT_STAKES
     ]
     return validators
@@ -129,8 +140,20 @@ class SweepPoint:
     """Attacker strength on the axis (count, share, or cost ratio)."""
 
     seed: int
+    """First seed run at this point (see ``seeds`` for all of them)."""
+
     leak: float
-    """Emission share - unique-work share (fraction of the pool)."""
+    """Mean emission share - unique-work share over the point's seeds."""
+
+    seeds: tuple[int, ...] = ()
+    leaks: tuple[float, ...] = ()
+    """Per-seed leaks; ``leak`` is their mean, spread is min..max."""
+
+    @property
+    def leak_spread(self) -> tuple[float, float]:
+        if not self.leaks:
+            return (self.leak, self.leak)
+        return (min(self.leaks), max(self.leaks))
 
 
 @dataclass(frozen=True)
@@ -194,6 +217,14 @@ def classify(
 
 
 def _leak_of(result, side: str, label: str) -> float:
+    if label == "ring-members":
+        # Emission share minus unique-work share of the two boosted
+        # UIDs alone (group labels would dilute the boost).
+        emission = result.miner_emission_by_agent
+        quality = result.quality_by_agent
+        idx = list(_RING_MEMBERS)
+        return float(emission[idx].sum() / emission.sum()
+                     - quality[idx].sum() / quality.sum())
     summary = result.miner_summary() if side == "miner" else result.validator_summary()
     return next(r["leak"] for r in summary if r["strategy"] == label)
 
@@ -230,6 +261,35 @@ def _build_copycat(scoring, share):
     return miners, _validators(scoring, float(share))
 
 
+def _reference_miners():
+    return (
+        _honest_miners()
+        + _sybil_miners(_REFERENCE_SYBIL_SPLITS)
+        + [MinerAgent(LowQualitySpamMiner()) for _ in range(2)]
+    )
+
+
+def _build_delayed_copycat(scoring, share):
+    return _reference_miners(), _validators(
+        scoring, float(share), lambda: DelayedCopycatValidator(delay=3)
+    )
+
+
+# Ring members are two honest UIDs and there is no Sybil split in this
+# population, so the boost axis is not confounded by the baseline
+# Sybil leak: leak is measured on the boosted honest group.
+_RING_MEMBERS = (0, 1)
+
+
+def _build_collusion(scoring, boost):
+    miners = _honest_miners() + [MinerAgent(LowQualitySpamMiner()) for _ in range(2)]
+    return miners, _validators(
+        scoring,
+        _REFERENCE_COPYCAT_SHARE,
+        lambda: CollusionRingValidator(scoring, _RING_MEMBERS, boost=float(boost)),
+    )
+
+
 def _build_spam(scoring, cost_ratio):
     n_spam = max(1, round(_SPAM_BUDGET / float(cost_ratio)))
     miners = (
@@ -255,6 +315,11 @@ def _check_copycat_share(value: float) -> None:
         raise ValueError(
             f"copycat stake share must be between 0 and 1, got {value:g}"
         )
+
+
+def _check_boost(value: float) -> None:
+    if value < 0:
+        raise ValueError(f"collusion boost must be >= 0, got {value:g}")
 
 
 def _check_spam_cost_ratio(value: float) -> None:
@@ -299,6 +364,31 @@ AXES: tuple[_Axis, ...] = (
         format_value=lambda v: f"cost ratio {v:g} ({max(1, round(_SPAM_BUDGET / v))} UIDs)",
         validate=_check_spam_cost_ratio,
     ),
+    _Axis(
+        attack="Delayed copycat validators",
+        axis="attacker stake share",
+        unit="fraction of total validator stake (3-epoch lag)",
+        grid=tuple(round(0.05 * i, 2) for i in range(13)),
+        side="validator",
+        label="delayed-copycat",
+        build=_build_delayed_copycat,
+        format_value=lambda v: f"{v:.0%} of stake",
+        validate=_check_copycat_share,
+    ),
+    _Axis(
+        attack="Collusion ring validators",
+        axis="ring boost",
+        unit="weight multiplier added on ring members' UIDs (20% stake)",
+        grid=(0.0, 0.5, 1.0, 2.0, 4.0, 8.0),
+        # Leak is measured on the boosted miner group: ring validators
+        # still pay evaluation work, so their own dividend leak stays
+        # negative even while the boost pays their UIDs.
+        side="miner",
+        label="ring-members",
+        build=_build_collusion,
+        format_value=lambda v: f"boost {v:g}x",
+        validate=_check_boost,
+    ),
 )
 
 
@@ -314,15 +404,19 @@ def sweep_axis(
     epochs: int = 40,
     tolerance: float = DEFAULT_TOLERANCE,
     grid: tuple[float, ...] | None = None,
+    seeds_per_point: int = 3,
 ) -> SweepResult:
     """Run one attack axis against one scoring function.
 
-    Grid point ``i`` (weakest -> strongest) runs with seed
-    ``base_seed + i``. Everything else mirrors the reference population
+    Grid point ``i`` runs ``seeds_per_point`` seeds starting at
+    ``base_seed + i * seeds_per_point``; the point leak is the mean,
+    with the per-seed spread kept on the point. Everything else mirrors the reference population
     of ``sim.default_scenario``; only the swept parameter changes, so the
     point matching the reference population (4 Sybil UIDs, 20% copycat
     stake) measures the same configuration the leak report covers.
     """
+    if seeds_per_point < 1:
+        raise ValueError(f"seeds_per_point must be >= 1, got {seeds_per_point}")
     values = axis.grid if grid is None else tuple(grid)
     if not values:
         raise ValueError("sweep grid must not be empty")
@@ -330,16 +424,21 @@ def sweep_axis(
         axis.validate(float(value))
     points = []
     for i, value in enumerate(values):
-        miners, validators = axis.build(scoring, value)
-        scenario = Scenario(
-            miners=miners, validators=validators, epochs=epochs, seed=base_seed + i
-        )
-        result = run_scenario(scenario)
+        seeds = tuple(base_seed + i * seeds_per_point + j for j in range(seeds_per_point))
+        leaks = []
+        for seed in seeds:
+            miners, validators = axis.build(scoring, value)
+            scenario = Scenario(
+                miners=miners, validators=validators, epochs=epochs, seed=seed
+            )
+            leaks.append(_leak_of(run_scenario(scenario), axis.side, axis.label))
         points.append(
             SweepPoint(
                 value=float(value),
-                seed=base_seed + i,
-                leak=_leak_of(result, axis.side, axis.label),
+                seed=seeds[0],
+                leak=sum(leaks) / len(leaks),
+                seeds=seeds,
+                leaks=tuple(leaks),
             )
         )
     return SweepResult(
@@ -359,10 +458,12 @@ def run_sweep(
     base_seed: int = 42,
     epochs: int = 40,
     tolerance: float = DEFAULT_TOLERANCE,
+    seeds_per_point: int = 3,
 ) -> list[SweepResult]:
     """Sweep every attack in the library against one scoring function."""
     return [
-        sweep_axis(axis, scoring, base_seed=base_seed, epochs=epochs, tolerance=tolerance)
+        sweep_axis(axis, scoring, base_seed=base_seed, epochs=epochs,
+                   tolerance=tolerance, seeds_per_point=seeds_per_point)
         for axis in AXES
     ]
 
@@ -382,13 +483,13 @@ def format_sweep_card(result: SweepResult) -> str:
         "-" * 72,
         f"VERDICT CARD — {result.attack} vs {result.scoring_name} scoring",
         f"axis: {result.axis} ({result.unit}), weakest -> strongest",
-        f"tolerance: leak <= {result.tolerance:.1%} of the pool | "
-        f"base seed: {result.base_seed} (point seeds: base + grid index) | "
-        f"epochs: {result.epochs}",
-        f"leak at weakest point ({fmt(first.value)}): {first.leak:+.1%} "
-        f"(seed {first.seed})",
-        f"leak at strongest point ({fmt(last.value)}): {last.leak:+.1%} "
-        f"(seed {last.seed})",
+        f"tolerance: mean leak <= {result.tolerance:.1%} of the pool | "
+        f"base seed: {result.base_seed} | seeds/point: "
+        f"{len(first.seeds) or 1} | epochs: {result.epochs}",
+        f"leak at weakest point ({fmt(first.value)}): mean {first.leak:+.1%} "
+        f"(spread {first.leak_spread[0]:+.1%}..{first.leak_spread[1]:+.1%})",
+        f"leak at strongest point ({fmt(last.value)}): mean {last.leak:+.1%} "
+        f"(spread {last.leak_spread[0]:+.1%}..{last.leak_spread[1]:+.1%})",
     ]
     if kind == "ALREADY LEAKING":
         lines.append(
@@ -398,16 +499,27 @@ def format_sweep_card(result: SweepResult) -> str:
     elif kind == "BREAKS AT":
         bp_point = next(p for p in result.points if p.value == bp)
         lines.append(
-            f"VERDICT: BREAKS AT {fmt(bp)} — leak {bp_point.leak:+.1%} "
-            f"(seed {bp_point.seed}); resistant up to {fmt(result.resistant_up_to)}"
+            f"VERDICT: BREAKS AT {fmt(bp)} — mean leak {bp_point.leak:+.1%} "
+            f"(spread {bp_point.leak_spread[0]:+.1%}..{bp_point.leak_spread[1]:+.1%}); "
+            f"resistant up to {fmt(result.resistant_up_to)}"
         )
     else:
         lines.append(
             f"VERDICT: RESISTANT UP TO {fmt(last.value)} — leak within "
             f"tolerance at every grid point (max {max(p.leak for p in result.points):+.1%})"
         )
+    # Non-monotonic curves: a later point back within tolerance does
+    # not un-break the mechanism, but the card must not hide it.
+    if kind == "BREAKS AT":
+        after = [p for p in result.points if p.value > bp and p.leak <= result.tolerance]
+        if after:
+            lines.append(
+                f"note: curve is non-monotonic — {len(after)} stronger "
+                f"point(s) fall back within tolerance; verdict keys on "
+                f"the first exceedance."
+            )
     lines.append(
-        "scope: this verdict covers only the attack, grid, seed, and "
+        "scope: this verdict covers only the attack, grid, seeds, and "
         "parameters above — a measured margin, not a blanket assurance."
     )
     lines.append("-" * 72)
