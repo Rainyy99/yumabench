@@ -18,7 +18,13 @@ FLAG_THRESHOLD = 0.01  # 1 percentage point of the relevant emission pool
 #: can also end up above its work share (pool shares sum to 1 — crushing
 #: an attacker redistributes to everyone else); that is arithmetic, not
 #: an attack paying, and the verdict wording keeps the two apart.
-ATTACK_LABELS = {"sybil", "spam", "copycat-validator"}
+ATTACK_LABELS = {
+    "sybil",
+    "spam",
+    "copycat-validator",
+    "delayed-copycat",
+    "collusion-ring",
+}
 
 
 def _verdict(leak: float, strategy: str) -> str:

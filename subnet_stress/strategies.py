@@ -36,6 +36,7 @@ how much emission it captured (the leak).
 from __future__ import annotations
 
 import abc
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -72,6 +73,13 @@ class MinerStrategy(abc.ABC):
 
     label: str = "miner"
 
+    def reset(self) -> None:
+        """Clear per-run state so a scenario can be re-run bit-identically.
+
+        Called by ``run_scenario`` before epoch 0. Stateless strategies
+        keep this no-op; stateful ones override it.
+        """
+
     @abc.abstractmethod
     def respond(
         self, task: np.ndarray, rng: np.random.Generator, epoch: int
@@ -102,6 +110,9 @@ class HonestMiner(MinerStrategy):
         self.skill = skill
         self._style: np.ndarray | None = None
 
+    def reset(self) -> None:
+        self._style = None
+
     def respond(self, task, rng, epoch):
         if self._style is None:
             self._style = _unit(rng.normal(size=task.shape))
@@ -123,11 +134,20 @@ class LowQualitySpamMiner(MinerStrategy):
     label = "spam"
 
     def __init__(self, quality_mean: float = 0.2):
+        if not math.isfinite(quality_mean) or not 0.0 <= quality_mean <= 1.0:
+            raise ValueError(
+                f"quality_mean must be finite and in [0, 1], got {quality_mean}"
+            )
         self.quality_mean = quality_mean
 
     def respond(self, task, rng, epoch):
         template = np.ones_like(task) + 0.05 * rng.normal(size=task.shape)
-        quality = float(np.clip(rng.uniform(0.1, 0.3), 0.0, 1.0))
+        # Uniform in quality_mean +/- 0.1. At the default 0.2 this is
+        # exactly the historical uniform(0.1, 0.3) draw, so reference
+        # results are unchanged.
+        quality = float(
+            np.clip(self.quality_mean - 0.1 + rng.uniform(0.0, 0.2), 0.0, 1.0)
+        )
         return Response(vector=_unit(template), quality=quality, cost=0.05)
 
 
@@ -144,10 +164,19 @@ class SybilOperator:
     def __init__(self, n_splits: int, skill: float = 0.7, jitter: float = 0.01):
         if n_splits < 1:
             raise ValueError(f"n_splits must be >= 1, got {n_splits}")
+        if not math.isfinite(skill) or not 0.0 <= skill <= 1.0:
+            raise ValueError(f"skill must be finite and in [0, 1], got {skill}")
+        if not math.isfinite(jitter) or jitter < 0:
+            raise ValueError(f"jitter must be finite and >= 0, got {jitter}")
         self.n_splits = n_splits
         self.skill = skill
         self.jitter = jitter
         self._cache: dict[int, tuple[np.ndarray, float]] = {}
+
+    def reset(self) -> None:
+        # The cache is keyed by epoch only; without clearing it a re-run
+        # would replay the previous run's base responses.
+        self._cache.clear()
 
     def _base_response(self, task, rng, epoch):
         if epoch not in self._cache:
@@ -173,6 +202,10 @@ class SybilSplitMiner(MinerStrategy):
 
     def __init__(self, operator: SybilOperator):
         self.operator = operator
+
+    def reset(self) -> None:
+        # Shared operator: resetting once per UID is idempotent.
+        self.operator.reset()
 
     def respond(self, task, rng, epoch):
         return self.operator.respond(task, rng, epoch)
@@ -205,6 +238,9 @@ class ValidatorStrategy(abc.ABC):
     label: str = "validator"
     work_per_epoch: float = 0.0
     """Evaluation work units spent per epoch (for P&L accounting)."""
+
+    def reset(self) -> None:
+        """Clear per-run state so a scenario can be re-run bit-identically."""
 
     @abc.abstractmethod
     def weights(self, ctx: ValidatorContext) -> np.ndarray:
@@ -267,10 +303,12 @@ class CollusionRingValidator(ValidatorStrategy):
     work_per_epoch = 1.0
 
     def __init__(self, scoring, member_indices, boost: float = 2.0):
-        if boost < 0:
-            raise ValueError(f"boost must be >= 0, got {boost}")
+        if not math.isfinite(boost) or boost < 0:
+            raise ValueError(f"boost must be finite and >= 0, got {boost}")
         self.scoring = scoring
-        self.member_indices = tuple(int(i) for i in member_indices)
+        # Dedupe (order-preserving): a repeated index must not apply
+        # the boost twice.
+        self.member_indices = tuple(dict.fromkeys(int(i) for i in member_indices))
         if not self.member_indices:
             raise ValueError("collusion ring needs at least one member")
         self.boost = boost
@@ -305,6 +343,9 @@ class DelayedCopycatValidator(ValidatorStrategy):
         # Bounded: only the last `delay` incentives are ever read.
         from collections import deque
         self._history = deque(maxlen=delay)
+
+    def reset(self) -> None:
+        self._history.clear()
 
     def weights(self, ctx):
         n = len(ctx.responses)

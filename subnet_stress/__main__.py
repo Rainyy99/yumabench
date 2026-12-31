@@ -15,6 +15,7 @@ and a verdict card is printed per attack and mechanism.
 
 from __future__ import annotations
 
+import math
 import sys
 
 from .report import format_report
@@ -90,8 +91,9 @@ def _sweep(argv: list[str]) -> None:
         raise SystemExit(f"invalid --epochs: {epochs} (must be >= 1)")
     if seed < 0:
         raise SystemExit(f"invalid --seed: {seed} (must be >= 0)")
-    if tolerance < 0:
-        raise SystemExit(f"invalid --tolerance: {tolerance} (must be >= 0)")
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise SystemExit(
+            f"invalid --tolerance: {tolerance} (must be finite and >= 0)")
     if seeds < 1:
         raise SystemExit(f"invalid --seeds: {seeds} (must be >= 1)")
     for scoring_cls in _SCORINGS:
@@ -161,7 +163,11 @@ def main() -> None:
         seed, epochs, i = 42, 40, 1
         while i < len(argv):
             if argv[i] in ("--seed", "--epochs") and i + 1 < len(argv):
-                value = int(argv[i + 1])
+                try:
+                    value = int(argv[i + 1])
+                except ValueError:
+                    raise SystemExit(
+                        f"invalid value for {argv[i]}: {argv[i+1]!r}") from None
                 if argv[i] == "--seed":
                     seed = value
                 else:
@@ -171,6 +177,8 @@ def main() -> None:
                 print(HELP); return
             else:
                 raise SystemExit(f"unknown diff argument: {argv[i]!r}")
+        if seed < 0 or epochs < 1:
+            raise SystemExit("invalid --seed/--epochs (seed >= 0, epochs >= 1)")
         before = run_scenario(default_scenario(
             scoring=QualityOnlyScoring(), seed=seed, epochs=epochs))
         after = run_scenario(default_scenario(
@@ -182,7 +190,7 @@ def main() -> None:
         _sn50(argv[1:])
     else:
         raise SystemExit(
-            f"unknown command: {argv[0]!r} (expected 'sweep', 'sn50', '--help', or no arguments)")
+            f"unknown command: {argv[0]!r} (expected 'sweep', 'diff', 'sn50', '--help', or no arguments)")
 
 
 if __name__ == "__main__":

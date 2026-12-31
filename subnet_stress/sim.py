@@ -32,6 +32,7 @@ run twice with the same seed produces bit-identical results.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -91,8 +92,15 @@ class Scenario:
             raise ValueError("scenario needs at least one validator")
         if self.epochs < 1:
             raise ValueError("epochs must be >= 1")
-        if any(v.stake < 0 for v in self.validators):
-            raise ValueError("validator stakes must be non-negative")
+        if self.task_dim < 1:
+            raise ValueError("task_dim must be >= 1")
+        if not math.isfinite(self.observation_noise) or self.observation_noise < 0:
+            raise ValueError(
+                f"observation_noise must be finite and >= 0, "
+                f"got {self.observation_noise}"
+            )
+        if any(not math.isfinite(v.stake) or v.stake < 0 for v in self.validators):
+            raise ValueError("validator stakes must be finite and non-negative")
         if sum(v.stake for v in self.validators) <= 0:
             raise ValueError("total validator stake must be positive")
 
@@ -193,7 +201,16 @@ def _marginal_quality_contributions(responses: list[Response]) -> np.ndarray:
 
 
 def run_scenario(scenario: Scenario) -> SimResult:
-    """Run a scenario end to end. Deterministic given ``scenario.seed``."""
+    """Run a scenario end to end. Deterministic given ``scenario.seed``.
+
+    Strategy state is reset first, so running the same Scenario object
+    twice with the same seed is bit-identical (not just two fresh
+    scenarios built the same way).
+    """
+    for agent in scenario.miners:
+        agent.strategy.reset()
+    for agent in scenario.validators:
+        agent.strategy.reset()
     rng = np.random.default_rng(scenario.seed)
     n_miners = len(scenario.miners)
     n_validators = len(scenario.validators)

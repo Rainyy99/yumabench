@@ -43,6 +43,7 @@ units) and a cheaper unit cost buys more spam identities.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -187,12 +188,13 @@ class SweepResult:
         The grid maximum for RESISTANT UP TO, the point before the
         breakpoint for BREAKS AT, and None for ALREADY LEAKING.
         """
-        kind, bp = classify(self.points, self.tolerance)
+        kind, idx = _classify_index(self.points, self.tolerance)
         if kind == "ALREADY LEAKING":
             return None
         if kind == "RESISTANT UP TO":
             return self.points[-1].value
-        idx = next(i for i, p in enumerate(self.points) if p.value == bp)
+        # Index-based, not value-based: duplicate grid values must not
+        # resolve to an earlier point (or wrap around to the last).
         return self.points[idx - 1].value
 
 
@@ -206,13 +208,29 @@ def classify(
     exceedance later -> BREAKS AT that value; no exceedance -> RESISTANT
     UP TO (breakpoint None).
     """
+    kind, idx = _classify_index(points, tolerance)
+    return (kind, None if idx is None else points[idx].value)
+
+
+def _classify_index(
+    points: tuple[SweepPoint, ...] | list[SweepPoint], tolerance: float
+) -> tuple[str, int | None]:
+    """classify(), but returning the breakpoint's index.
+
+    A NaN tolerance or leak must fail loudly: every comparison against
+    NaN is False, which would otherwise read as a false RESISTANT.
+    """
     if not points:
         raise ValueError("classify needs at least one grid point")
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError(f"tolerance must be finite and >= 0, got {tolerance}")
     for i, point in enumerate(points):
+        if not math.isfinite(point.leak):
+            raise ValueError(f"leak must be finite, got {point.leak}")
         if point.leak > tolerance:
             if i == 0:
-                return ("ALREADY LEAKING", point.value)
-            return ("BREAKS AT", point.value)
+                return ("ALREADY LEAKING", i)
+            return ("BREAKS AT", i)
     return ("RESISTANT UP TO", None)
 
 
@@ -223,8 +241,16 @@ def _leak_of(result, side: str, label: str) -> float:
         emission = result.miner_emission_by_agent
         quality = result.quality_by_agent
         idx = list(_RING_MEMBERS)
-        return float(emission[idx].sum() / emission.sum()
-                     - quality[idx].sum() / quality.sum())
+        # Zero totals (e.g. a scoring function returning all zeros)
+        # mean zero share, mirroring SimResult._shares — never NaN,
+        # which classify() would have read as within tolerance.
+        emission_share = (
+            emission[idx].sum() / emission.sum() if emission.sum() > 0 else 0.0
+        )
+        quality_share = (
+            quality[idx].sum() / quality.sum() if quality.sum() > 0 else 0.0
+        )
+        return float(emission_share - quality_share)
     summary = result.miner_summary() if side == "miner" else result.validator_summary()
     return next(r["leak"] for r in summary if r["strategy"] == label)
 
@@ -304,27 +330,27 @@ def _build_spam(scoring, cost_ratio):
 # value must fail loudly here rather than crash inside a builder or —
 # worse — produce a plausible-looking verdict for a meaningless attack.
 def _check_sybil_count(value: float) -> None:
-    if value < 1 or int(value) != value:
+    if not math.isfinite(value) or value < 1 or int(value) != value:
         raise ValueError(
             f"sybil identity count must be a positive whole number, got {value:g}"
         )
 
 
 def _check_copycat_share(value: float) -> None:
-    if not 0.0 <= value <= 1.0:
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
         raise ValueError(
             f"copycat stake share must be between 0 and 1, got {value:g}"
         )
 
 
 def _check_boost(value: float) -> None:
-    if value < 0:
-        raise ValueError(f"collusion boost must be >= 0, got {value:g}")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"collusion boost must be finite and >= 0, got {value:g}")
 
 
 def _check_spam_cost_ratio(value: float) -> None:
-    if value <= 0:
-        raise ValueError(f"spam cost ratio must be > 0, got {value:g}")
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"spam cost ratio must be finite and > 0, got {value:g}")
 
 
 AXES: tuple[_Axis, ...] = (
@@ -417,9 +443,13 @@ def sweep_axis(
     """
     if seeds_per_point < 1:
         raise ValueError(f"seeds_per_point must be >= 1, got {seeds_per_point}")
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError(f"tolerance must be finite and >= 0, got {tolerance}")
     values = axis.grid if grid is None else tuple(grid)
     if not values:
         raise ValueError("sweep grid must not be empty")
+    if len(set(values)) != len(values):
+        raise ValueError(f"sweep grid must not contain duplicates, got {values}")
     for value in values:
         axis.validate(float(value))
     points = []
@@ -477,7 +507,8 @@ def format_sweep_card(result: SweepResult) -> str:
     """Render one verdict card (bounded claim; see module docstring)."""
     axis = next(a for a in AXES if a.attack == result.attack)
     fmt = axis.format_value
-    kind, bp = classify(result.points, result.tolerance)
+    kind, bp_idx = _classify_index(result.points, result.tolerance)
+    bp = None if bp_idx is None else result.points[bp_idx].value
     first, last = result.points[0], result.points[-1]
     lines = [
         "-" * 72,
@@ -497,7 +528,7 @@ def format_sweep_card(result: SweepResult) -> str:
             f"tolerance already at {fmt(first.value)}"
         )
     elif kind == "BREAKS AT":
-        bp_point = next(p for p in result.points if p.value == bp)
+        bp_point = result.points[bp_idx]
         lines.append(
             f"VERDICT: BREAKS AT {fmt(bp)} — mean leak {bp_point.leak:+.1%} "
             f"(spread {bp_point.leak_spread[0]:+.1%}..{bp_point.leak_spread[1]:+.1%}); "
@@ -511,7 +542,7 @@ def format_sweep_card(result: SweepResult) -> str:
     # Non-monotonic curves: a later point back within tolerance does
     # not un-break the mechanism, but the card must not hide it.
     if kind == "BREAKS AT":
-        after = [p for p in result.points if p.value > bp and p.leak <= result.tolerance]
+        after = [p for p in result.points[bp_idx + 1:] if p.leak <= result.tolerance]
         if after:
             lines.append(
                 f"note: curve is non-monotonic — {len(after)} stronger "

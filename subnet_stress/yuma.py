@@ -257,6 +257,12 @@ def yuma_epoch(
             raise ValueError(
                 f"bonds_prev must have shape {W.shape}, got {bonds_prev.shape}"
             )
+        if not np.all(np.isfinite(bonds_prev)) or np.any(bonds_prev < 0):
+            raise ValueError("bonds_prev must contain only finite, non-negative values")
+    if not np.isfinite(total_emission) or total_emission < 0:
+        raise ValueError(
+            f"total_emission must be finite and >= 0, got {total_emission}"
+        )
 
     S = S / stake_total
     W = _normalize_rows(W)
