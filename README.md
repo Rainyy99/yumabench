@@ -70,7 +70,7 @@ Under the naive mechanism the Sybil split captures a third of miner emissions fo
 python -m pytest
 ```
 
-48 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
+75 tests: Yuma property tests (consensus vs. the spec's argmax formula, clipping bounds, normalization, cabal resistance, EMA bond convergence, determinism), end-to-end scenario tests (seed reproducibility, Sybil/copycat leak detection, novelty-penalty efficacy, emission conservation), and sweep tests (grid determinism, verdict classification, breakpoint boundaries).
 
 ## Plug in your own mechanism
 
@@ -128,7 +128,7 @@ This is a **simulation of the Yuma mathematics**, not a live chain: no subtensor
 
 Checkpoint #1: Yuma core, 4 strategies + honest baselines on both sides, 2 scoring functions, CLI report, test suite — complete. See `PROPOSAL.md` for the Checkpoint #1 proposal document.
 
-Checkpoint #2 (working prototype): breakpoint sweep with verdict cards, SN50 Synth case study, 48/48 tests passing, CLI packaged (`python -m subnet_stress`, `sweep`, `sn50`, `diff`, `--help`). Measured run artifacts for judges: `artifacts/results.md`.
+Checkpoint #2 (working prototype): breakpoint sweep with verdict cards, SN50 Synth case study, 75/75 tests passing, CLI packaged (`python -m subnet_stress`, `sweep`, `sn50`, `diff`, `--help`). Measured run artifacts for judges: `artifacts/results.md`.
 
 ## Real-subnet case study: SN50 Synth (crypto-24h)
 
