@@ -12,8 +12,13 @@ import numpy as np
 import pytest
 
 from subnet_stress.__main__ import main
+from subnet_stress.case_studies.sn50_synth import (
+    RollingLeaderboard,
+    run_case_study,
+    softmax_allocations,
+)
 from subnet_stress.report import ATTACK_LABELS, format_report
-from subnet_stress.scoring import QualityNoveltyScoring
+from subnet_stress.scoring import QualityNoveltyScoring, QualityOnlyScoring
 from subnet_stress.sim import (
     MinerAgent,
     Scenario,
@@ -28,7 +33,7 @@ from subnet_stress.strategies import (
     HonestValidator,
     LowQualitySpamMiner,
 )
-from subnet_stress.sweep import SweepPoint, SweepResult, classify
+from subnet_stress.sweep import AXES, SweepPoint, SweepResult, classify, sweep_axis
 from subnet_stress.yuma import yuma_epoch
 
 NAN = float("nan")
@@ -214,3 +219,36 @@ def test_cli_sweep_rejects_nan_tolerance(monkeypatch):
     )
     with pytest.raises(SystemExit, match="invalid --tolerance"):
         main()
+
+
+@pytest.mark.parametrize("bad_beta", [NAN, INF, -INF])
+def test_sn50_beta_must_be_finite(bad_beta):
+    with pytest.raises(ValueError, match="beta must be finite"):
+        softmax_allocations([0.0, 1.0], beta=bad_beta)
+    with pytest.raises(ValueError, match="beta must be finite"):
+        RollingLeaderboard(beta=bad_beta)
+
+
+def test_sweep_rejects_reversed_grid():
+    sybil = next(a for a in AXES if a.attack == "Sybil split")
+    with pytest.raises(ValueError, match="strictly increasing"):
+        sweep_axis(sybil, QualityOnlyScoring(), epochs=1, grid=(8.0, 2.0))
+
+
+def test_sweep_rejects_reversed_spam_grid():
+    # Spam runs weakest -> strongest as cost ratio falls, so an
+    # increasing custom grid is the reversed one on this axis.
+    spam = next(a for a in AXES if a.attack == "Low-quality spam")
+    with pytest.raises(ValueError, match="strictly decreasing"):
+        sweep_axis(spam, QualityOnlyScoring(), epochs=1, grid=(0.05, 1.0))
+
+
+def test_sn50_max_copies_must_not_be_negative():
+    with pytest.raises(ValueError, match="max_copies must be >= 0"):
+        run_case_study(max_copies=-1)
+
+
+@pytest.mark.parametrize("bad_index", [1.9, NAN])
+def test_ring_member_float_index_not_truncated(bad_index):
+    with pytest.raises(ValueError, match="must be an integer"):
+        CollusionRingValidator(QualityOnlyScoring(), [bad_index])

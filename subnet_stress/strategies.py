@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import abc
 import math
+import operator
 from dataclasses import dataclass
 
 import numpy as np
@@ -306,9 +307,22 @@ class CollusionRingValidator(ValidatorStrategy):
         if not math.isfinite(boost) or boost < 0:
             raise ValueError(f"boost must be finite and >= 0, got {boost}")
         self.scoring = scoring
+        # Reject non-integer indices outright: int(1.9) would silently
+        # truncate to member 1 and boost the wrong UID. operator.index
+        # accepts int (and numpy integers) but not float.
+        indices = []
+        for i in member_indices:
+            if isinstance(i, bool):
+                raise ValueError(f"ring member index must be an integer, got {i!r}")
+            try:
+                indices.append(operator.index(i))
+            except TypeError:
+                raise ValueError(
+                    f"ring member index must be an integer, got {i!r}"
+                ) from None
         # Dedupe (order-preserving): a repeated index must not apply
         # the boost twice.
-        self.member_indices = tuple(dict.fromkeys(int(i) for i in member_indices))
+        self.member_indices = tuple(dict.fromkeys(indices))
         if not self.member_indices:
             raise ValueError("collusion ring needs at least one member")
         self.boost = boost

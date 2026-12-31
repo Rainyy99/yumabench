@@ -20,6 +20,8 @@ Local only: no chain, wallet, price API, or private data.
 """
 from __future__ import annotations
 
+import math
+import operator
 from collections import deque
 from dataclasses import dataclass
 
@@ -73,6 +75,8 @@ def transform_scores(raw_scores) -> np.ndarray:
 
 def softmax_allocations(leaderboard, beta: float = BETA_CRYPTO_24H) -> np.ndarray:
     """exp(beta * L), max-subtracted; beta is negative for crypto-24h."""
+    if not math.isfinite(beta):
+        raise ValueError(f"beta must be finite, got {beta}")
     L = np.asarray(leaderboard, dtype=float)
     if L.size == 0 or not np.all(np.isfinite(L)):
         raise ValueError("leaderboard must be non-empty and finite")
@@ -94,6 +98,8 @@ class RollingLeaderboard:
                  beta: float = BETA_CRYPTO_24H):
         if window < 1 or warmup < 1 or warmup > window:
             raise ValueError("need 1 <= warmup <= window")
+        if not math.isfinite(beta):
+            raise ValueError(f"beta must be finite, got {beta}")
         self.window, self.warmup, self.beta = window, warmup, beta
         self._history: deque[np.ndarray] = deque(maxlen=window)
         self.requests = 0
@@ -165,6 +171,16 @@ def _honest_raw(rng, n_honest: int, n_paths: int,
 
 def run_case_study(seed: int = 42, n_honest: int = 20,
                    n_paths: int = 200, max_copies: int = 8) -> CaseStudyResult:
+    if isinstance(max_copies, bool):
+        raise ValueError(f"max_copies must be a whole number >= 0, got {max_copies}")
+    try:
+        max_copies = operator.index(max_copies)
+    except TypeError:
+        raise ValueError(
+            f"max_copies must be a whole number >= 0, got {max_copies!r}"
+        ) from None
+    if max_copies < 0:
+        raise ValueError(f"max_copies must be >= 0, got {max_copies}")
     rng = np.random.default_rng(seed)
     raw = _honest_raw(rng, n_honest, n_paths)
     L = transform_scores(raw)

@@ -445,13 +445,27 @@ def sweep_axis(
         raise ValueError(f"seeds_per_point must be >= 1, got {seeds_per_point}")
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError(f"tolerance must be finite and >= 0, got {tolerance}")
-    values = axis.grid if grid is None else tuple(grid)
+    values = axis.grid if grid is None else tuple(float(v) for v in grid)
     if not values:
         raise ValueError("sweep grid must not be empty")
     if len(set(values)) != len(values):
         raise ValueError(f"sweep grid must not contain duplicates, got {values}")
     for value in values:
-        axis.validate(float(value))
+        axis.validate(value)
+    # Weakest -> strongest is ascending on most axes but descending
+    # for spam cost ratio (cheaper spam = stronger attack). A reversed
+    # or non-monotonic custom grid would invert the verdict's meaning
+    # (e.g. ALREADY LEAKING at the strongest point), so reject it.
+    ascending = axis.grid[-1] > axis.grid[0]
+    ordered = all(
+        b > a if ascending else b < a for a, b in zip(values, values[1:])
+    )
+    if not ordered:
+        direction = "increasing" if ascending else "decreasing"
+        raise ValueError(
+            f"sweep grid must be strictly {direction} "
+            f"(weakest -> strongest), got {values}"
+        )
     points = []
     for i, value in enumerate(values):
         seeds = tuple(base_seed + i * seeds_per_point + j for j in range(seeds_per_point))
